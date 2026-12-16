@@ -1,0 +1,86 @@
+# rex-quota-sidebar
+
+A compact, toggleable right-side AI quota sidebar for the [Rex](https://www.superlogical.com/rex) terminal multiplexer, powered by [CodexBar](https://github.com/steipete/CodexBar).
+
+```text
+22:03
+ ◆ Cursor
+ Wk       73%
+  -8% · Dec 22
+
+ ▣ OpenCode Go
+ 5h       98%
+  +28% · 01:34
+ Wk       77%
+  +14% · Dec 21
+ Mo       23%
+  +3% · Dec 22
+
+ ✦ Antigravity
+ Gem 5h   75%
+  ↻ 01:39
+ Gem wk   67%
+  ↻ Dec 21
+
+ ⬡ Copilot
+ Prem     33%
+  -16% · Jan 1
+
+ ◈ MiniMax
+ 5h        0%
+  ↻ 23:00
+```
+
+## Features
+
+- **Visible by default on new tabs (`Cmd+T`):** Opens every new tab with a narrow right-side split (default `14%` width).
+- **Toggleable anytime (`Cmd+Shift+U`):** Closes or re-opens the sidebar without stealing focus, and automatically snaps back to your configured `ratio` on reopen.
+- **Compact & glare-free:** Bold provider names and color-coded remaining percentages (green ≥ 50%, yellow 20–49%, red < 20%), pace delta, and local reset time (`HH:MM` within 24h, `Mon D` beyond 24h).
+- **Inline logos:** Renders 64×64 PNG logos via the Kitty graphics protocol (auto-extracted from `CodexBar.app` on macOS into `~/.config/rex/logos/`), with colored Unicode glyph fallback (`logos = false` or non-macOS).
+- **Clean output:** Hides errored providers, skips unlimited windows, and hides the terminal cursor so clicking the sidebar won't blink.
+- **Zero external dependencies:** Pure Python 3 stdlib + Lua.
+
+## Prerequisites
+
+- [Rex](https://www.superlogical.com/rex)
+- `codexbar` CLI (no need to keep the menu bar app running):
+  ```bash
+  brew install --cask codexbar
+  ```
+- Python 3.9+
+
+## Install
+
+1. Clone into `~/.config/rex/rex-quota-sidebar`:
+   ```bash
+   git clone https://github.com/exxmen/rex-quota-sidebar.git ~/.config/rex/rex-quota-sidebar
+   ```
+2. Add to `~/.config/rex/init.lua`:
+   ```lua
+   require("rex-quota-sidebar").setup({
+       key = "shift+cmd+u",
+       default_on_new_tab = true,
+       ratio = 0.86,
+       interval = 60,
+       logos = true,
+   })
+   ```
+3. Validate and reload Rex:
+   ```bash
+   rex config check && rex config reload
+   ```
+
+## Options
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `key` | `"shift+cmd+u"` | Keybinding to toggle the sidebar (`false` to disable binding). |
+| `default_on_new_tab` | `true` | Bind `cmd+t` to open new tabs with the sidebar visible. |
+| `ratio` | `0.86` | Main pane fraction (`0.86` = 86% main, 14% sidebar). |
+| `interval` | `60` | Refresh interval in seconds. |
+| `label` | `"quota-sidebar"` | Rex block label used to identify and toggle the sidebar. |
+| `logos` | `true` | Render inline Kitty PNG logos (`false` uses colored glyphs). |
+
+## License
+
+[MIT](LICENSE)
