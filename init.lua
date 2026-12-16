@@ -38,11 +38,23 @@ function M.setup(opts)
     if smart_close == nil then
         smart_close = true
     end
+    local cache_ttl = opts.cache_ttl
+    if cache_ttl == nil then
+        cache_ttl = 45
+    end
+    local order_csv = (type(opts.order) == "table" and #opts.order > 0) and table.concat(opts.order, ",") or nil
+    local hide_csv = (type(opts.hide) == "table" and #opts.hide > 0) and table.concat(opts.hide, ",") or nil
 
     local py_script = script_dir() .. "quota_sidebar.py"
-    local flags = string.format("--watch --interval %d --ratio %.2f", interval, ratio)
+    local flags = string.format("--watch --interval %d --ratio %.2f --cache-ttl %d", interval, ratio, cache_ttl)
     if not logos then
         flags = flags .. " --no-logos"
+    end
+    if order_csv then
+        flags = flags .. string.format(' --order "%s"', order_csv)
+    end
+    if hide_csv then
+        flags = flags .. string.format(' --hide "%s"', hide_csv)
     end
     local quota_cmd = string.format('python3 "%s" %s\n', py_script, flags)
 
@@ -85,9 +97,18 @@ function M.setup(opts)
             "--block", block_id,
             "--interval", tostring(interval),
             "--ratio", string.format("%.2f", ratio),
+            "--cache-ttl", tostring(cache_ttl),
         }
         if not logos then
             table.insert(argv, "--no-logos")
+        end
+        if order_csv then
+            table.insert(argv, "--order")
+            table.insert(argv, order_csv)
+        end
+        if hide_csv then
+            table.insert(argv, "--hide")
+            table.insert(argv, hide_csv)
         end
         local _, exec_err = rex.exec.start(argv, { detach = true })
         if exec_err ~= nil then error(exec_err, 0) end
