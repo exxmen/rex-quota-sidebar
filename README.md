@@ -48,6 +48,12 @@ A compact, toggleable right-side AI quota sidebar for the [Rex](https://www.supe
    rex config check && rex config reload
    ```
 
+## Update
+
+```bash
+git -C ~/.config/rex/rex-quota-sidebar pull && rex config reload
+```
+
 ## Options
 
 | Option | Default | Description |
