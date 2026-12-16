@@ -62,14 +62,50 @@ function M.setup(opts)
         }
     end
 
+    local function remote_quota_block()
+        return rex.layout.block{
+            flavor = "com.superlogical.terminal.shell",
+            label = label,
+            options = {
+                command = { "sh", "-c", "stty -echo -icanon -isig 2>/dev/null; exec cat" },
+            },
+        }
+    end
+
+    local function start_remote_pusher(server, session_id, block_id)
+        if not server or not session_id or not block_id then
+            return
+        end
+        local argv = {
+            "python3",
+            py_script,
+            "--push",
+            "--server", server,
+            "--session", session_id,
+            "--block", block_id,
+            "--interval", tostring(interval),
+            "--ratio", string.format("%.2f", ratio),
+        }
+        if not logos then
+            table.insert(argv, "--no-logos")
+        end
+        local _, exec_err = rex.exec.start(argv, { detach = true })
+        if exec_err ~= nil then error(exec_err, 0) end
+    end
+
     rex.action{
         name = "new_tab_with_quota",
         title = "New Tab with Quota Sidebar",
         run = function(ctx, args)
-            local _, err = rex.session.new_window{
-                layout = rex.layout.horizontal(ratio, main_block(), quota_block()),
+            local is_remote = ctx.server ~= nil
+            local side_block = is_remote and remote_quota_block() or quota_block()
+            local win_res, err = rex.session.new_window{
+                layout = rex.layout.horizontal(ratio, main_block(), side_block),
             }
             if err ~= nil then error(err, 0) end
+            if is_remote and win_res and win_res.block_ids and win_res.block_ids[2] then
+                start_remote_pusher(ctx.server, ctx.session_id, win_res.block_ids[2])
+            end
         end,
     }
 
@@ -110,15 +146,20 @@ function M.setup(opts)
                 end
             end
 
-            local _, split_err = rex.session.new_split{
+            local is_remote = ctx.server ~= nil
+            local side_block = is_remote and remote_quota_block() or quota_block()
+            local split_res, split_err = rex.session.new_split{
                 anchor_id = anchor_id,
                 direction = "horizontal",
                 side = "after",
                 ratio = ratio,
                 focus = false,
-                layout = quota_block(),
+                layout = side_block,
             }
             if split_err ~= nil then error(split_err, 0) end
+            if is_remote and split_res and split_res.block_ids and split_res.block_ids[1] then
+                start_remote_pusher(ctx.server, ctx.session_id or view.session_id, split_res.block_ids[1])
+            end
         end,
     }
 
