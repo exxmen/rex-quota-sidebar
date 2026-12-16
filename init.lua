@@ -104,7 +104,12 @@ function M.setup(opts)
             }
             if err ~= nil then error(err, 0) end
             if is_remote and win_res and win_res.block_ids and win_res.block_ids[2] then
-                start_remote_pusher(ctx.server, ctx.session_id, win_res.block_ids[2])
+                local sid = ctx.session_id
+                if not sid then
+                    local view = rex.session.view{}
+                    sid = view and view.session_id
+                end
+                start_remote_pusher(ctx.server, sid, win_res.block_ids[2])
             end
         end,
     }

@@ -506,11 +506,14 @@ def push_loop(
     if not rex_bin:
         return 1
 
-    time.sleep(0.4)
+    time.sleep(0.2)
+    cmd = [rex_bin, "-S", server, "-s", session_id, "block", "call", "-b", block_id, "write", "-"]
+    loading = json.dumps({"data": f"\033[2J\033[H\033[?25l{DIM}Loading...{RESET}\n"})
+    subprocess.run(cmd, input=loading, capture_output=True, text=True, timeout=5, check=False)
+
     sync_split_ratio(ratio, server=server, session_id=session_id, block_id=block_id)
 
     failures = 0
-    cmd = [rex_bin, "-S", server, "-s", session_id, "block", "call", "-b", block_id, "write", "-"]
     while True:
         payload = json.dumps({"data": build_frame(use_logos)})
         proc = subprocess.run(
@@ -564,7 +567,7 @@ def main() -> int:
         return 0
 
     sync_split_ratio(args.ratio)
-    sys.stdout.write("\033[?25l")
+    sys.stdout.write(f"\033[2J\033[H\033[?25l{DIM}Loading...{RESET}\n")
     sys.stdout.flush()
 
     try:
