@@ -375,25 +375,36 @@ def _find_rex() -> str | None:
     )
 
 
-def sync_split_ratio(target_ratio: float | None) -> None:
+def sync_split_ratio(
+    target_ratio: float | None,
+    server: str | None = None,
+    session_id: str | None = None,
+    block_id: str | None = None,
+) -> None:
     """Resize this block's horizontal split to target_ratio on startup if needed."""
     if target_ratio is None:
         return
-    block_id = os.environ.get("REX_BLOCK")
+    block_id = block_id or os.environ.get("REX_BLOCK")
     rex_bin = _find_rex()
     if not block_id or not rex_bin:
         return
+    base = [rex_bin] + (["-S", server] if server else [])
+    inspect_cmd = base + ["session", "inspect"]
+    if session_id:
+        inspect_cmd.append(session_id)
+    inspect_cmd.append("--json")
     try:
         proc = subprocess.run(
-            [rex_bin, "session", "inspect", "--json"],
+            inspect_cmd,
             capture_output=True,
             text=True,
-            timeout=3,
+            timeout=5,
             check=False,
         )
         if proc.returncode != 0 or not proc.stdout.strip():
             return
         view = json.loads(proc.stdout)
+        target_session = session_id or block_id
         for win in view.get("windows") or []:
             for layer in win.get("layers") or []:
                 if layer.get("kind") != "tiled":
@@ -411,10 +422,10 @@ def sync_split_ratio(target_ratio: float | None) -> None:
                     "ratio": target_ratio,
                 })
                 subprocess.run(
-                    [rex_bin, "api", "call", "-s", block_id, "session.resize_pane", payload],
+                    base + ["api", "call", "-s", target_session, "session.resize_pane", payload],
                     capture_output=True,
                     text=True,
-                    timeout=3,
+                    timeout=5,
                     check=False,
                 )
                 return
@@ -472,9 +483,66 @@ def render_all(entries: list[dict], use_logos: bool = True) -> str:
     return "\n\n".join("\n".join(b) for b in blocks)
 
 
+def build_frame(use_logos: bool) -> str:
+    """Build a full clear+cursor-hide+render frame for watch or push mode."""
+    now = datetime.now().strftime("%H:%M")
+    try:
+        body = render_all(fetch_usage(), use_logos=use_logos)
+    except Exception as exc:  # noqa: BLE001
+        body = f"{RED}Error: {exc}{RESET}"
+    return f"\033_Ga=d,d=A,q=2\033\\\033[2J\033[H\033[?25l{DIM}{now}{RESET}\n{body}\n"
+
+
+def push_loop(
+    server: str,
+    session_id: str,
+    block_id: str,
+    interval: int,
+    ratio: float | None,
+    use_logos: bool,
+) -> int:
+    """Push rendered sidebar frames from local Mac into a remote Rex block."""
+    rex_bin = _find_rex()
+    if not rex_bin:
+        return 1
+
+    time.sleep(0.2)
+    cmd = [rex_bin, "-S", server, "-s", session_id, "block", "call", "-b", block_id, "write", "-"]
+    loading = json.dumps({"data": f"\033[2J\033[H\033[?25l{DIM}Loading...{RESET}\n"})
+    subprocess.run(cmd, input=loading, capture_output=True, text=True, timeout=5, check=False)
+
+    sync_split_ratio(ratio, server=server, session_id=session_id, block_id=block_id)
+
+    failures = 0
+    while True:
+        payload = json.dumps({"data": build_frame(use_logos)})
+        proc = subprocess.run(
+            cmd,
+            input=payload,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        if proc.returncode != 0:
+            err = proc.stderr.lower()
+            if "not_found" in err or "session_not_found" in err:
+                return 0
+            failures += 1
+            if failures >= 3:
+                return 1
+        else:
+            failures = 0
+        time.sleep(interval)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Compact CodexBar quota sidebar")
     parser.add_argument("--watch", action="store_true", help="Refresh periodically")
+    parser.add_argument("--push", action="store_true", help="Push frames to a remote Rex block")
+    parser.add_argument("--server", default=None, help="Rex remote server label or address")
+    parser.add_argument("--session", default=None, help="Rex session ID")
+    parser.add_argument("--block", default=None, help="Rex target block ID")
     parser.add_argument(
         "--interval", type=int, default=60, help="Refresh interval in seconds"
     )
@@ -487,23 +555,24 @@ def main() -> int:
     args = parser.parse_args()
     use_logos = not args.no_logos
 
+    if args.push:
+        if not args.server or not args.session or not args.block:
+            parser.error("--push requires --server, --session, and --block")
+        return push_loop(
+            args.server, args.session, args.block, args.interval, args.ratio, use_logos
+        )
+
     if not args.watch:
         print(render_all(fetch_usage(), use_logos=use_logos))
         return 0
 
     sync_split_ratio(args.ratio)
-    sys.stdout.write("\033[?25l")
+    sys.stdout.write(f"\033[2J\033[H\033[?25l{DIM}Loading...{RESET}\n")
     sys.stdout.flush()
 
     try:
         while True:
-            now = datetime.now().strftime("%H:%M")
-            try:
-                body = render_all(fetch_usage(), use_logos=use_logos)
-            except Exception as exc:  # noqa: BLE001
-                body = f"{RED}Error: {exc}{RESET}"
-            sys.stdout.write("\033_Ga=d,d=A,q=2\033\\\033[2J\033[H\033[?25l")
-            sys.stdout.write(f"{DIM}{now}{RESET}\n{body}\n")
+            sys.stdout.write(build_frame(use_logos))
             sys.stdout.flush()
             time.sleep(args.interval)
     finally:

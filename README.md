@@ -33,12 +33,13 @@ A compact, toggleable right-side AI quota sidebar for the [Rex](https://www.supe
 
 ## Features
 
-- **Visible by default on new tabs (`Cmd+T`):** Opens every new tab with a narrow right-side split (default `14%` width).
+- **Visible by default on new tabs (`Cmd+T`):** Opens every new tab with a narrow right-side split (default `14%` width). *(Tabs opened via Rex's GUI `+` button start as a plain tab; press `Cmd+Shift+U` to toggle the sidebar on.)*
 - **Toggleable anytime (`Cmd+Shift+U`):** Closes or re-opens the sidebar without stealing focus, and automatically snaps back to your configured `ratio` on reopen.
 - **Smart `Cmd+W` close:** Closing the last non-sidebar pane in a tab closes the whole tab instead of leaving the sidebar expanded alone.
 - **Compact & glare-free:** Bold provider names and color-coded remaining percentages (green ≥ 50%, yellow 20–49%, red < 20%), pace delta, and local reset time (`HH:MM` within 24h, `Mon D` beyond 24h).
 - **Inline logos:** Renders 64×64 PNG logos via the Kitty graphics protocol (auto-extracted from `CodexBar.app` on macOS into `~/.config/rex/logos/`), with colored Unicode glyph fallback (`logos = false` or non-macOS).
 - **Clean output:** Hides errored providers, skips unlimited windows, and hides the terminal cursor so clicking the sidebar won't blink.
+- **Remote host support:** Works in SSH/Tailscale remote Rex sessions with zero remote setup—streams rendered frames from your local Mac into the remote pane.
 - **Lightweight:** Pure Python 3 stdlib + Lua (no `pip` packages or Node runtime; only requires the `codexbar` CLI).
 
 ## Prerequisites
