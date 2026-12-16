@@ -34,6 +34,10 @@ function M.setup(opts)
     if logos == nil then
         logos = true
     end
+    local smart_close = opts.smart_close
+    if smart_close == nil then
+        smart_close = true
+    end
 
     local py_script = script_dir() .. "quota_sidebar.py"
     local flags = string.format("--watch --interval %d --ratio %.2f", interval, ratio)
@@ -118,8 +122,56 @@ function M.setup(opts)
         end,
     }
 
+    rex.action{
+        name = "smart_close_with_quota",
+        title = "Smart Close Pane/Tab with Quota Sidebar",
+        run = function(ctx, args)
+            local view, err = rex.session.view{}
+            if err ~= nil then error(err, 0) end
+            if not view then return end
+
+            local win = active_window(view)
+            if not win then
+                rex.client.queue("client.close")
+                return
+            end
+
+            local focused_id = ctx.block_id or win.focused_block_id
+            local sidebar_count = 0
+            local other_count = 0
+            local focused_is_sidebar = false
+
+            for _, layer in ipairs(win.layers or {}) do
+                for _, b in ipairs(layer.blocks or {}) do
+                    if b.label == label then
+                        sidebar_count = sidebar_count + 1
+                        if b.block_id == focused_id then
+                            focused_is_sidebar = true
+                        end
+                    else
+                        other_count = other_count + 1
+                    end
+                end
+            end
+
+            if sidebar_count > 0 and not focused_is_sidebar and other_count <= 1 then
+                local _, close_err = rex.session.close_window{
+                    window_id = win.window_id,
+                    undoable = true,
+                }
+                if close_err ~= nil then error(close_err, 0) end
+                return
+            end
+
+            rex.client.queue("client.close")
+        end,
+    }
+
     if default_on_new_tab then
         rex.bind("cmd+t", "new_tab_with_quota")
+    end
+    if smart_close then
+        rex.bind("cmd+w", "smart_close_with_quota")
     end
     if key and key ~= false then
         rex.bind(key, "toggle_quota_sidebar")
