@@ -63,13 +63,43 @@ BRAND_GLYPHS = {
 }
 
 
+CACHE_PATH = Path(tempfile.gettempdir()) / f"rex-quota-cache-{os.getuid()}.json"
+
+
 def find_codexbar() -> str:
     """Return path to the codexbar binary."""
     return shutil.which("codexbar") or "/opt/homebrew/bin/codexbar"
 
 
-def fetch_usage() -> list[dict]:
-    """Run `codexbar usage --json` and parse the JSON payload."""
+def _read_cache(cache_ttl: float) -> list[dict] | None:
+    """Return cached usage data if fresh, else None."""
+    if cache_ttl <= 0 or not CACHE_PATH.is_file():
+        return None
+    try:
+        age = time.time() - CACHE_PATH.stat().st_mtime
+        if age < 0 or age > cache_ttl:
+            return None
+        data = json.loads(CACHE_PATH.read_text())
+        return data if isinstance(data, list) else None
+    except Exception:
+        return None
+
+
+def _write_cache(data: list[dict]) -> None:
+    """Atomically write usage data to the shared per-user cache file."""
+    try:
+        tmp = CACHE_PATH.with_name(f"{CACHE_PATH.name}.{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(data))
+        os.replace(tmp, CACHE_PATH)
+    except Exception:
+        pass
+
+
+def fetch_usage(cache_ttl: float = 45.0) -> list[dict]:
+    """Return usage data from shared cache if fresh, else run `codexbar usage --json`."""
+    cached = _read_cache(cache_ttl)
+    if cached is not None:
+        return cached
     proc = subprocess.run(
         [find_codexbar(), "usage", "--json"],
         capture_output=True,
@@ -83,6 +113,8 @@ def fetch_usage() -> list[dict]:
     data = json.loads(stdout)
     if not isinstance(data, list):
         raise RuntimeError("Unexpected JSON format from codexbar")
+    if cache_ttl > 0:
+        _write_cache(data)
     return data
 
 
@@ -476,18 +508,57 @@ def render_entry(entry: dict, use_logos: bool = True) -> list[str]:
     return lines
 
 
-def render_all(entries: list[dict], use_logos: bool = True) -> str:
-    """Render all non-error providers."""
-    blocks = [render_entry(e, use_logos=use_logos) for e in entries]
+def _parse_csv(value: str | None) -> list[str]:
+    """Parse a comma-separated list of provider IDs."""
+    if not value:
+        return []
+    return [item.strip().lower() for item in value.split(",") if item.strip()]
+
+
+def render_all(
+    entries: list[dict],
+    use_logos: bool = True,
+    order: list[str] | None = None,
+    hide: set[str] | None = None,
+) -> str:
+    """Render all non-error, non-hidden providers in configured order."""
+    hidden = hide or set()
+    filtered = [
+        e for e in entries if (e.get("provider") or "").lower() not in hidden
+    ]
+    if order:
+        rank = {pid: idx for idx, pid in enumerate(order)}
+        fallback = len(rank)
+        filtered = [
+            e
+            for _, e in sorted(
+                enumerate(filtered),
+                key=lambda pair: (
+                    rank.get((pair[1].get("provider") or "").lower(), fallback),
+                    pair[0],
+                ),
+            )
+        ]
+    blocks = [render_entry(e, use_logos=use_logos) for e in filtered]
     blocks = [b for b in blocks if b]
     return "\n\n".join("\n".join(b) for b in blocks)
 
 
-def build_frame(use_logos: bool) -> str:
+def build_frame(
+    use_logos: bool,
+    cache_ttl: float = 45.0,
+    order: list[str] | None = None,
+    hide: set[str] | None = None,
+) -> str:
     """Build a full clear+cursor-hide+render frame for watch or push mode."""
     now = datetime.now().strftime("%H:%M")
     try:
-        body = render_all(fetch_usage(), use_logos=use_logos)
+        body = render_all(
+            fetch_usage(cache_ttl=cache_ttl),
+            use_logos=use_logos,
+            order=order,
+            hide=hide,
+        )
     except Exception as exc:  # noqa: BLE001
         body = f"{RED}Error: {exc}{RESET}"
     return f"\033_Ga=d,d=A,q=2\033\\\033[2J\033[H\033[?25l{DIM}{now}{RESET}\n{body}\n"
@@ -500,6 +571,9 @@ def push_loop(
     interval: int,
     ratio: float | None,
     use_logos: bool,
+    cache_ttl: float,
+    order: list[str] | None,
+    hide: set[str] | None,
 ) -> int:
     """Push rendered sidebar frames from local Mac into a remote Rex block."""
     rex_bin = _find_rex()
@@ -515,7 +589,9 @@ def push_loop(
 
     failures = 0
     while True:
-        payload = json.dumps({"data": build_frame(use_logos)})
+        payload = json.dumps(
+            {"data": build_frame(use_logos, cache_ttl=cache_ttl, order=order, hide=hide)}
+        )
         proc = subprocess.run(
             cmd,
             input=payload,
@@ -547,6 +623,15 @@ def main() -> int:
         "--interval", type=int, default=60, help="Refresh interval in seconds"
     )
     parser.add_argument(
+        "--cache-ttl", type=float, default=45.0, help="Shared cache TTL in seconds (0 disables)"
+    )
+    parser.add_argument(
+        "--order", default=None, help="Comma-separated provider IDs to pin first"
+    )
+    parser.add_argument(
+        "--hide", default=None, help="Comma-separated provider IDs to hide"
+    )
+    parser.add_argument(
         "--ratio", type=float, default=None, help="Target horizontal split ratio on startup"
     )
     parser.add_argument(
@@ -554,16 +639,33 @@ def main() -> int:
     )
     args = parser.parse_args()
     use_logos = not args.no_logos
+    order = _parse_csv(args.order)
+    hide = set(_parse_csv(args.hide))
 
     if args.push:
         if not args.server or not args.session or not args.block:
             parser.error("--push requires --server, --session, and --block")
         return push_loop(
-            args.server, args.session, args.block, args.interval, args.ratio, use_logos
+            args.server,
+            args.session,
+            args.block,
+            args.interval,
+            args.ratio,
+            use_logos,
+            args.cache_ttl,
+            order,
+            hide,
         )
 
     if not args.watch:
-        print(render_all(fetch_usage(), use_logos=use_logos))
+        print(
+            render_all(
+                fetch_usage(cache_ttl=args.cache_ttl),
+                use_logos=use_logos,
+                order=order,
+                hide=hide,
+            )
+        )
         return 0
 
     sync_split_ratio(args.ratio)
@@ -572,7 +674,9 @@ def main() -> int:
 
     try:
         while True:
-            sys.stdout.write(build_frame(use_logos))
+            sys.stdout.write(
+                build_frame(use_logos, cache_ttl=args.cache_ttl, order=order, hide=hide)
+            )
             sys.stdout.flush()
             time.sleep(args.interval)
     finally:

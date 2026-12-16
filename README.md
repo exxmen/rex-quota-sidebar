@@ -2,34 +2,7 @@
 
 A compact, toggleable right-side AI quota sidebar for the [Rex](https://www.superlogical.com/rex) terminal multiplexer, powered by [CodexBar](https://github.com/steipete/CodexBar).
 
-```text
-22:03
- ◆ Cursor
- Wk       73%
-  -8% · Dec 22
-
- ▣ OpenCode Go
- 5h       98%
-  +28% · 01:34
- Wk       77%
-  +14% · Dec 21
- Mo       23%
-  +3% · Dec 22
-
- ✦ Antigravity
- Gem 5h   75%
-  ↻ 01:39
- Gem wk   67%
-  ↻ Dec 21
-
- ⬡ Copilot
- Prem     33%
-  -16% · Jan 1
-
- ◈ MiniMax
- 5h        0%
-  ↻ 23:00
-```
+<p><img src="assets/sidebar.png" alt="rex-quota-sidebar preview" width="220" /></p>
 
 ## Features
 
@@ -40,6 +13,8 @@ A compact, toggleable right-side AI quota sidebar for the [Rex](https://www.supe
 - **Inline logos:** Renders 64×64 PNG logos via the Kitty graphics protocol (auto-extracted from `CodexBar.app` on macOS into `~/.config/rex/logos/`), with colored Unicode glyph fallback (`logos = false` or non-macOS).
 - **Clean output:** Hides errored providers, skips unlimited windows, and hides the terminal cursor so clicking the sidebar won't blink.
 - **Remote host support:** Works in SSH/Tailscale remote Rex sessions with zero remote setup—streams rendered frames from your local Mac into the remote pane.
+- **Shared cross-tab cache:** Open sidebars share a per-user cache file (45s TTL by default) so new tabs render instantly and multiple tabs don't duplicate `codexbar` calls.
+- **Custom ordering & filtering:** Pin specific providers to the top (`order`) or hide providers (`hide`) without changing your CodexBar settings.
 - **Lightweight:** Pure Python 3 stdlib + Lua (no `pip` packages or Node runtime; only requires the `codexbar` CLI).
 
 ## Prerequisites
@@ -84,6 +59,9 @@ A compact, toggleable right-side AI quota sidebar for the [Rex](https://www.supe
 | `label` | `"quota-sidebar"` | Rex block label used to identify and toggle the sidebar. |
 | `logos` | `true` | Render inline Kitty PNG logos (`false` uses colored glyphs). |
 | `smart_close` | `true` | Bind `cmd+w` to close the whole tab when closing the last non-sidebar pane. |
+| `cache_ttl` | `45` | Shared per-user cache TTL in seconds (`0` disables caching). |
+| `order` | `nil` | Optional list of provider IDs to pin first (e.g. `{ "cursor", "opencodego" }`). |
+| `hide` | `nil` | Optional list of provider IDs to hide (e.g. `{ "minimax" }`). |
 
 ## License
 
