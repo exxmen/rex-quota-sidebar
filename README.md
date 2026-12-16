@@ -38,7 +38,7 @@ A compact, toggleable right-side AI quota sidebar for the [Rex](https://www.supe
 - **Compact & glare-free:** Bold provider names and color-coded remaining percentages (green ≥ 50%, yellow 20–49%, red < 20%), pace delta, and local reset time (`HH:MM` within 24h, `Mon D` beyond 24h).
 - **Inline logos:** Renders 64×64 PNG logos via the Kitty graphics protocol (auto-extracted from `CodexBar.app` on macOS into `~/.config/rex/logos/`), with colored Unicode glyph fallback (`logos = false` or non-macOS).
 - **Clean output:** Hides errored providers, skips unlimited windows, and hides the terminal cursor so clicking the sidebar won't blink.
-- **Zero external dependencies:** Pure Python 3 stdlib + Lua.
+- **Lightweight:** Pure Python 3 stdlib + Lua (no `pip` packages or Node runtime; only requires the `codexbar` CLI).
 
 ## Prerequisites
 
