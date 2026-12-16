@@ -2,34 +2,7 @@
 
 A compact, toggleable right-side AI quota sidebar for the [Rex](https://www.superlogical.com/rex) terminal multiplexer, powered by [CodexBar](https://github.com/steipete/CodexBar).
 
-```text
-22:03
- ◆ Cursor
- Wk       73%
-  -8% · Dec 22
-
- ▣ OpenCode Go
- 5h       98%
-  +28% · 01:34
- Wk       77%
-  +14% · Dec 21
- Mo       23%
-  +3% · Dec 22
-
- ✦ Antigravity
- Gem 5h   75%
-  ↻ 01:39
- Gem wk   67%
-  ↻ Dec 21
-
- ⬡ Copilot
- Prem     33%
-  -16% · Jan 1
-
- ◈ MiniMax
- 5h        0%
-  ↻ 23:00
-```
+<p><img src="assets/sidebar.png" alt="rex-quota-sidebar preview" width="220" /></p>
 
 ## Features
 
