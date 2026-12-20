@@ -42,6 +42,10 @@ function M.setup(opts)
     if cache_ttl == nil then
         cache_ttl = 45
     end
+    local resume = opts.resume
+    if resume == nil then
+        resume = true
+    end
     local order_csv = (type(opts.order) == "table" and #opts.order > 0) and table.concat(opts.order, ",") or nil
     local hide_csv = (type(opts.hide) == "table" and #opts.hide > 0) and table.concat(opts.hide, ",") or nil
 
@@ -57,6 +61,25 @@ function M.setup(opts)
         flags = flags .. string.format(' --hide "%s"', hide_csv)
     end
     local quota_cmd = string.format('python3 "%s" %s\n', py_script, flags)
+    local watch_argv = {
+        "python3",
+        py_script,
+        "--watch",
+        "--interval", tostring(interval),
+        "--ratio", string.format("%.2f", ratio),
+        "--cache-ttl", tostring(cache_ttl),
+    }
+    if not logos then
+        table.insert(watch_argv, "--no-logos")
+    end
+    if order_csv then
+        table.insert(watch_argv, "--order")
+        table.insert(watch_argv, order_csv)
+    end
+    if hide_csv then
+        table.insert(watch_argv, "--hide")
+        table.insert(watch_argv, hide_csv)
+    end
 
     local function main_block()
         return rex.layout.block{
@@ -242,6 +265,25 @@ function M.setup(opts)
     end
     if key and key ~= false then
         rex.bind(key, "toggle_quota_sidebar")
+    end
+    if resume and type(rex.set) == "function" then
+        rex.set("resume.trust.rex-quota-sidebar", {
+            command = {
+                { "Python", "python3", "python3.9", "python3.10", "python3.11", "python3.12", "python3.13", "python3.14" },
+                py_script,
+            },
+            flags = {
+                ["--watch"] = "drop",
+                ["--interval"] = { "drop", values = 1 },
+                ["--ratio"] = { "drop", values = 1 },
+                ["--cache-ttl"] = { "drop", values = 1 },
+                ["--no-logos"] = "drop",
+                ["--order"] = { "drop", values = 1 },
+                ["--hide"] = { "drop", values = 1 },
+            },
+            run = watch_argv,
+            detect = true,
+        })
     end
 end
 
