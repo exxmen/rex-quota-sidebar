@@ -57,6 +57,15 @@ A compact, toggleable right-side AI quota sidebar for the [Rex](https://www.supe
 git -C ~/.config/rex/rex-quota-sidebar pull && rex config reload
 ```
 
+## Testing
+
+CI runs on [InstaBox](https://instabox.sh) runners (`instabox-medium`) for pushes to `main`, pull requests, and manual dispatch. Locally:
+
+```bash
+python3 -m unittest discover -s tests -v
+luac -p init.lua && lua tests/test_init.lua
+```
+
 ## Options
 
 | Option | Default | Description |
