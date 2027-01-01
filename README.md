@@ -1,5 +1,7 @@
 # rex-quota-sidebar
 
+[![CI](https://github.com/exxmen/rex-quota-sidebar/actions/workflows/ci.yml/badge.svg)](https://github.com/exxmen/rex-quota-sidebar/actions/workflows/ci.yml)
+
 A compact, toggleable right-side AI quota sidebar for the [Rex](https://www.superlogical.com/rex) terminal multiplexer, powered by [CodexBar](https://github.com/steipete/CodexBar).
 
 <p><img src="assets/sidebar.png" alt="rex-quota-sidebar preview" width="220" /></p>
