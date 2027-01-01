@@ -8,6 +8,7 @@ import base64
 import json
 import os
 import shutil
+import signal
 import struct
 import subprocess
 import sys
@@ -64,6 +65,8 @@ BRAND_GLYPHS = {
 
 
 CACHE_PATH = Path(tempfile.gettempdir()) / f"rex-quota-cache-{os.getuid()}.json"
+CODEXBAR_TIMEOUT = 30.0
+REFRESH_CACHE_GRACE = 5.0
 
 
 def find_codexbar() -> str:
@@ -95,17 +98,47 @@ def _write_cache(data: list[dict]) -> None:
         pass
 
 
-def fetch_usage(cache_ttl: float = 45.0) -> list[dict]:
+def _run_bounded(
+    argv: list[str], timeout: float, input_text: str | None = None
+) -> subprocess.CompletedProcess:
+    """Run argv with a hard timeout, killing its whole process group on expiry.
+
+    Killing only the direct child would leave grandchildren (for example `agy`
+    spawned by `codexbar`, or `ssh` spawned by `rex`) holding the stdout pipe
+    open, so communicate() would keep waiting long past the timeout.
+    """
+    proc = subprocess.Popen(
+        argv,
+        stdin=subprocess.PIPE if input_text is not None else subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    )
+    try:
+        out, err = proc.communicate(input_text, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+        try:
+            proc.communicate(timeout=1)
+        except Exception:
+            pass
+        raise
+    return subprocess.CompletedProcess(argv, proc.returncode, out, err)
+
+
+def fetch_usage(cache_ttl: float = 45.0, timeout: float = CODEXBAR_TIMEOUT) -> list[dict]:
     """Return usage data from shared cache if fresh, else run `codexbar usage --json`."""
     cached = _read_cache(cache_ttl)
     if cached is not None:
         return cached
-    proc = subprocess.run(
-        [find_codexbar(), "usage", "--json"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        proc = _run_bounded([find_codexbar(), "usage", "--json"], timeout)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f"codexbar timed out after {timeout:g}s")
     stdout = proc.stdout.strip()
     if not stdout:
         err = proc.stderr.strip() or f"codexbar exited with {proc.returncode}"
@@ -426,13 +459,7 @@ def sync_split_ratio(
         inspect_cmd.append(session_id)
     inspect_cmd.append("--json")
     try:
-        proc = subprocess.run(
-            inspect_cmd,
-            capture_output=True,
-            text=True,
-            timeout=5,
-            check=False,
-        )
+        proc = _run_bounded(inspect_cmd, 5)
         if proc.returncode != 0 or not proc.stdout.strip():
             return
         view = json.loads(proc.stdout)
@@ -453,12 +480,9 @@ def sync_split_ratio(
                     "after_block_id": block_id,
                     "ratio": target_ratio,
                 })
-                subprocess.run(
+                _run_bounded(
                     base + ["api", "call", "-s", target_session, "session.resize_pane", payload],
-                    capture_output=True,
-                    text=True,
-                    timeout=5,
-                    check=False,
+                    5,
                 )
                 return
     except Exception:
@@ -544,24 +568,58 @@ def render_all(
     return "\n\n".join("\n".join(b) for b in blocks)
 
 
+def effective_cache_ttl(cache_ttl: float, first_frame: bool) -> float:
+    """Return how old a cached snapshot may be for a frame.
+
+    Startup frames may reuse the shared cache so new tabs paint instantly.
+    Periodic refreshes always ask for fresh data; the short grace window only
+    deduplicates fetches that several sidebars start at the same moment.
+    """
+    if cache_ttl <= 0:
+        return 0.0
+    if first_frame:
+        return cache_ttl
+    return min(cache_ttl, REFRESH_CACHE_GRACE)
+
+
 def build_frame(
     use_logos: bool,
     cache_ttl: float = 45.0,
     order: list[str] | None = None,
     hide: set[str] | None = None,
+    first_frame: bool = False,
 ) -> str:
     """Build a full clear+cursor-hide+render frame for watch or push mode."""
     now = datetime.now().strftime("%H:%M")
+    ttl = effective_cache_ttl(cache_ttl, first_frame)
     try:
         body = render_all(
-            fetch_usage(cache_ttl=cache_ttl),
+            fetch_usage(cache_ttl=ttl),
             use_logos=use_logos,
             order=order,
             hide=hide,
         )
     except Exception as exc:  # noqa: BLE001
-        body = f"{RED}Error: {exc}{RESET}"
-    return f"\033_Ga=d,d=A,q=2\033\\\033[2J\033[H\033[?25l{DIM}{now}{RESET}\n{body}\n"
+        stale = _read_cache(float("inf")) if cache_ttl > 0 else None
+        if stale is not None:
+            body = render_all(
+                stale,
+                use_logos=use_logos,
+                order=order,
+                hide=hide,
+            )
+            body = f"{body}\n\n{RED}stale: {exc}{RESET}"
+        else:
+            body = f"{RED}Error: {exc}{RESET}"
+    return f"\033_Ga=d,d=A,q=2\033\\\033[2J\033[H\033[?25l{DIM}{now}{RESET}\n{body}"
+
+
+def next_tick_deadline(deadline: float, interval: float, now: float) -> tuple[float, float]:
+    """Advance the fixed-rate schedule and return (deadline, sleep_seconds)."""
+    deadline += interval
+    if deadline <= now:
+        deadline = now
+    return deadline, deadline - now
 
 
 def push_loop(
@@ -583,25 +641,37 @@ def push_loop(
     time.sleep(0.2)
     cmd = [rex_bin, "-S", server, "-s", session_id, "block", "call", "-b", block_id, "write", "-"]
     loading = json.dumps({"data": f"\033[2J\033[H\033[?25l{DIM}Loading...{RESET}\n"})
-    subprocess.run(cmd, input=loading, capture_output=True, text=True, timeout=5, check=False)
+    try:
+        _run_bounded(cmd, 5, input_text=loading)
+    except subprocess.TimeoutExpired:
+        pass
 
     sync_split_ratio(ratio, server=server, session_id=session_id, block_id=block_id)
 
     failures = 0
+    first = True
+    deadline = time.monotonic()
     while True:
         payload = json.dumps(
-            {"data": build_frame(use_logos, cache_ttl=cache_ttl, order=order, hide=hide)}
+            {
+                "data": build_frame(
+                    use_logos,
+                    cache_ttl=cache_ttl,
+                    order=order,
+                    hide=hide,
+                    first_frame=first,
+                )
+            }
         )
-        proc = subprocess.run(
-            cmd,
-            input=payload,
-            capture_output=True,
-            text=True,
-            timeout=10,
-            check=False,
-        )
-        if proc.returncode != 0:
+        first = False
+        try:
+            proc = _run_bounded(cmd, 10, input_text=payload)
+            rc = proc.returncode
             err = proc.stderr.lower()
+        except subprocess.TimeoutExpired:
+            rc = 1
+            err = "timeout"
+        if rc != 0:
             if "not_found" in err or "session_not_found" in err:
                 return 0
             failures += 1
@@ -609,7 +679,8 @@ def push_loop(
                 return 1
         else:
             failures = 0
-        time.sleep(interval)
+        deadline, delay = next_tick_deadline(deadline, interval, time.monotonic())
+        time.sleep(delay)
 
 
 def main() -> int:
@@ -673,12 +744,22 @@ def main() -> int:
     sys.stdout.flush()
 
     try:
+        first = True
+        deadline = time.monotonic()
         while True:
             sys.stdout.write(
-                build_frame(use_logos, cache_ttl=args.cache_ttl, order=order, hide=hide)
+                build_frame(
+                    use_logos,
+                    cache_ttl=args.cache_ttl,
+                    order=order,
+                    hide=hide,
+                    first_frame=first,
+                )
             )
             sys.stdout.flush()
-            time.sleep(args.interval)
+            first = False
+            deadline, delay = next_tick_deadline(deadline, args.interval, time.monotonic())
+            time.sleep(delay)
     finally:
         sys.stdout.write("\033[?25h")
         sys.stdout.flush()

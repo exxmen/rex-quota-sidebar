@@ -67,7 +67,7 @@ git -C ~/.config/rex/rex-quota-sidebar pull && rex config reload
 | `logos` | `true` | Render inline Kitty PNG logos (`false` uses colored glyphs). |
 | `smart_close` | `true` | Bind `cmd+w` to close the whole tab when closing the last non-sidebar pane. |
 | `resume` | `true` | Register a Rex Program Resume rule so the sidebar restarts automatically after a reboot or server restart. |
-| `cache_ttl` | `45` | Shared per-user cache TTL in seconds (`0` disables caching). |
+| `cache_ttl` | `45` | Shared per-user cache TTL in seconds (`0` disables caching). Used for the instant first paint; periodic refreshes always fetch fresh data (deduplicating fetches started within 5s). |
 | `order` | `nil` | Optional list of provider IDs to pin first (e.g. `{ "cursor", "opencodego" }`). |
 | `hide` | `nil` | Optional list of provider IDs to hide (e.g. `{ "minimax" }`). |
 
